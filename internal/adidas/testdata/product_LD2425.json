@@ -1,0 +1,17 @@
+{"id":"LD2425","product_type":"inline","base_model_number":"VD591","model_number":"VD591","name":"クラシック トラックトップ（ジャージ）",
+"meta_data":{"canonical":"//www.adidas.jp/%E3%82%AF%E3%83%A9%E3%82%B7%E3%83%83%E3%82%AF-%E3%83%88%E3%83%A9%E3%83%83%E3%82%AF%E3%83%88%E3%83%83%E3%83%97%EF%BC%88%E3%82%B8%E3%83%A3%E3%83%BC%E3%82%B8%EF%BC%89/LD2425.html","keywords":"クラシック トラックトップ（ジャージ）","page_title":"アディダス クラシック トラックトップ（ジャージ） - ブルー | アディダス ジャパン"},
+"view_list":[
+ {"type":"model","source":"CLOUDINARY","image_url":"https://assets.adidas.com/images/w_500,f_auto,q_auto/67bdd08597bd4bbc99684401e24be490_9366/LD2425_21_model.jpg"},
+ {"type":"videoasset","image_url":"https://assets.adidas.com/videos/w_500,f_auto,q_auto/3d6f0a5724224456b800569d7d2e17e7_d98c/LD2425_video.jpg","video_url":"https://assets.adidas.com/videos/t_videomain/3d6f0a5724224456b800569d7d2e17e7_d98c/LD2425_video.mp4"},
+ {"type":"model","image_url":"https://assets.adidas.com/images/w_500,f_auto,q_auto/b262cb52c7f042259b652e195e5d420a_9366/LD2425_23_hover_model.jpg"},
+ {"type":"detail","image_url":"https://assets.adidas.com/images/w_500,f_auto,q_auto/545f64d9ad7d40569317b568256baa08_9366/LD2425_41_detail.jpg"}],
+"attribute_list":{"sale":false,"brand":"オリジナルス","color":"Team Navy Blue 2 / Silver Blue Tint","gender":"M","sport":["ライフスタイル"],"category":"ウェア・服","functions":["トラック ジャケット","ジャージ トップス"],"search_color":"ブルー","productType":["ジャージ"],"genericProductType":["Track Top","Top"],"on_model_measurement":{"chest":"98 cm","waist":"78 cm","model_height":"185 cm"},"product_sizing_category":"top","size_chart_id":"size-chart-size-m_tops"},
+"breadcrumb_list":[{"text":"メンズ","link":"/メンズ"},{"text":"ウェア・服","link":"/メンズ-ウェア・服"}],
+"pricing_information":{"currentPrice":13200,"standard_price":13200,"standard_price_no_vat":12000},
+"product_description":{"title":"クラシック トラックトップ（ジャージ）","text":"アディカラー スポーツ コレクションのクラシック トラックトップ。","subtitle":"フルジップクロージャーとスリムフィットで、クラシックなシルエットに仕上げたトラックトップ。",
+ "usps":["スリムフィット","スタンドカラー、ジップクロージャー","本体：綿52% / ポリエステル48%","スタンドカラー"],
+ "wash_care_instructions":{"care_instructions":[{"code":"B1","description":"漂白剤を使用しないでください"},{"code":"C1","description":"乾燥機を使用しないでください"}],"extra_care_instructions":["柔軟剤の使用はお避け下さい。"]}},
+"product_link_list":[
+ {"type":"color-variation","productId":"KE3526","name":"ベッケンバウアー トラックトップ（ジャージ）","url":"/x/KE3526.html","image":"https://assets.adidas.com/images/KE3526.jpg","pricing_information":{"standard_price":13200}},
+ {"type":"complete-the-look","productId":"IE3439","name":"サンバ OG / Samba OG","url":"/%E3%82%B5%E3%83%B3%E3%83%90-og-samba-og/IE3439.html","image":"https://assets.adidas.com/images/w_500,f_auto,q_auto/65be906afc06467f8ff483e9a3b38383_9366/OG_-_Samba_OG_IE3439_01_standard.jpg","pricing_information":{"standard_price":15950}}],
+"variation_list":[{"sku":"LD2425_380","size":"J/2XS"},{"sku":"LD2425_390","size":"J/XS"},{"sku":"LD2425_395","size":"J/S"},{"sku":"LD2425_405","size":"J/M"}]}
