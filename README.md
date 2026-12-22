@@ -12,7 +12,7 @@ go mod download
 go test ./...                      # unit tests, no network needed
 
 # real crawl: slow on purpose, the site blocks after ~20 product pages in a row
-go run ./cmd/crawler -limit 250 -workers 1 -rps 0.3 -product-delay 90s -resume
+go run ./cmd/crawler -limit 250 -workers 1 -rps 0.3 -product-delay 3m30s -resume
 ```
 
 The output is `output/adidas_men.xlsx` (and `output/adidas_men.json`). With the pacing above a full crawl takes several hours; see [Bot protection](#bot-protection-what-happened-during-the-real-crawl) for why.
@@ -90,11 +90,12 @@ So the crawler runs a visible Chrome with its own user agent, opens the home pag
 | 12:49 | 1 tab, 0.3 req/s | blocked at the start, gave up after 4.5 min (0 products) |
 | 14:24 | 1 tab, 0.3 req/s | still blocked at the start, about 2 hours after the block began, on the same IP address |
 | 16:24 | 1 tab, 0.3 req/s, another network | unblocked after 1.5 min; **20 products in 6.2 min, then blocked**; unblocked after 14.9 min, **1 product**, blocked; unblocked after 14.8 min, **1 product**, blocked; stopped (22 products) |
-| 17:18 | 1 tab, 0.3 req/s, 90 s pause per product | pacing run (see `HANDOFF.md` for its status) |
+| 17:18 | 1 tab, 0.3 req/s, 90 s pause per product | unblocked after 0.4 min; **18 products in 31.7 min, then blocked**; stopped (61 products in total) |
+| 18:08 | 1 tab, 0.3 req/s, 3.5 min pause per product | pacing run under ~20 products per hour (see `HANDOFF.md` for its status) |
 
 ### Findings
 
-- **The limit is about the number of product pages, not the request rate.** At 2 req/s with 3 tabs the block came after 21 products (2.2 min); at 0.3 req/s with one tab after 20 products (6.2 min). Slowing the requests alone did not help.
+- **The limit is about the number of product pages, not the request rate.** At 2 req/s with 3 tabs the block came after 21 products (2.2 min); at 0.3 req/s with one tab after 20 products (6.2 min); with a 90 s pause after every product, after 18 products (31.7 min). Counting every product on that IP address, the block came each time the last hour held about 20 products, so the limit looks like **about 20 product pages per hour**.
 - **A block lasts about 15 minutes** (10 the first time) and is not extended by the crawler's retries during the pause.
 - **After a block the full allowance does not come back:** twice in a row the site allowed exactly one product before blocking again. So the count is kept over a longer window than the block itself.
 - **The block is tied to the IP address.** The same address was still blocked two hours later; from another network the site answered again within seconds.

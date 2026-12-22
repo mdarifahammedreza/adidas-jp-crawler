@@ -1,18 +1,18 @@
 # Handoff
 
-State of the work on 22 December 2026, 17:10 (UTC+6). Deadline for the submission: 27 December.
+State of the work on 22 December 2026, 18:00 (UTC+6). Deadline for the submission: 27 December.
 
 ## Where things stand
 
 - **Code: done.** All task fields are collected and tested (`go test ./...` passes, `go vet` is clean). The README explains the site, the design and the spreadsheet layout.
-- **Crawl: in progress.** 43 of 300 products are saved in `output/adidas_men.json` / `output/adidas_men.xlsx`. The site's bot protection allows about 20 product pages in a row, then blocks the IP address for about 15 minutes (details in the README, section *Bot protection*).
-- A paced run was started at 17:18 with a 90 s pause after each product, to stay under that limit:
+- **Crawl: in progress.** 61 of 300 products are saved in `output/adidas_men.json` / `output/adidas_men.xlsx`. The site's bot protection allows about 20 product pages per hour, then blocks the IP address for about 15 minutes (details in the README, section *Bot protection*). A 90 s pause per product was not enough (blocked after 18 products in 32 minutes).
+- A paced run starts at about 18:08 with a 3.5 minute pause after each product (about 17 products per hour), to stay under that limit:
 
   ```bash
-  go run ./cmd/crawler -limit 300 -resume -workers 1 -rps 0.3 -product-delay 90s -checkpoint 10 2> crawl.log
+  go run ./cmd/crawler -limit 300 -resume -workers 1 -rps 0.3 -product-delay 3m30s -checkpoint 10 2> crawl.log
   ```
 
-  At about 2 minutes per product the remaining 257 take 8 to 9 hours. Both files are saved every 10 products.
+  At about 3.7 minutes per product the remaining 239 take about 15 hours (overnight and the next morning). Both files are saved every 10 products.
 
 ## How to continue
 
@@ -25,7 +25,7 @@ State of the work on 22 December 2026, 17:10 (UTC+6). Deadline for the submissio
 
 2. **If the run stopped** (five pauses in a row, Ctrl+C, closed laptop), run the same command again. `-resume` keeps everything already saved and only crawls the missing products. If it is blocked right at the start, it gives up after about 4.5 minutes; wait an hour or more and try again rather than retrying in a loop.
 
-3. **If it still gets blocked after ~20 products with the 90 s pause,** the site's window is longer than 20 products per ~40 minutes. Raise the pause (`-product-delay 3m`) and note the new numbers in the README table.
+3. **If it still gets blocked with the 3.5 minute pause,** the limit is lower than 20 products per hour. Raise the pause (`-product-delay 5m`) and note the new numbers in the README table.
 
 4. **Keep the machine awake** for the whole run. On Linux:
 
@@ -47,5 +47,5 @@ If the crawl cannot reach 200 products before the deadline, send what there is w
 
 ## Open points
 
-- The exact size of the site's window is not known yet: 20 products in a row is certain, and after a block only one more product got through. The 90 s pacing run will tell whether ~20 products per ~40 minutes stays under it.
+- The exact limit is not known yet. Three runs point to about 20 product pages per hour per IP address; the 3.5 minute pacing run will confirm whether 17 per hour stays under it.
 - `-workers` above 1 makes no sense with this limit; the parallel worker pool stays for sites (or times) without it.
