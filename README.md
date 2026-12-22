@@ -1,0 +1,168 @@
+# adidas Japan men's wear crawler (Go)
+
+Technical test for Venturas Ltd / Lazuli Inc.
+It collects 200-300 men's clothing products from adidas Japan and writes them to one Excel file with several sheets (plus a JSON copy of the same data).
+
+## Quick start
+
+Requirements: **Go 1.24+** and **Google Chrome** (or Chromium) installed on the machine.
+
+```bash
+go mod download
+go test ./...                      # unit tests, no network needed
+
+# real crawl: slow on purpose, the site blocks after ~20 product pages in a row
+go run ./cmd/crawler -limit 250 -workers 1 -rps 0.3 -product-delay 90s -resume
+```
+
+The output is `output/adidas_men.xlsx` (and `output/adidas_men.json`). With the pacing above a full crawl takes several hours; see [Bot protection](#bot-protection-what-happened-during-the-real-crawl) for why.
+
+The crawler opens a **visible Chrome window** by default. adidas.jp blocks headless Chrome (403 "Access Denied"), so it needs a desktop session (on a server, use `xvfb-run`).
+
+Useful flags:
+
+| flag | default | meaning |
+|---|---|---|
+| `-limit` | 250 | products to collect |
+| `-workers` | 2 | parallel browser tabs |
+| `-rps` | 1 | max requests per second for the whole crawler |
+| `-resume` | false | keep the products already in the `-json` file and only crawl the missing ones |
+| `-product-delay` | 0 | pause after each product, per tab (e.g. `90s`), to stay under the site's limit |
+| `-checkpoint` | 10 | save both files after every N new products (0 = only at the end) |
+| `-retries` | 3 | retries for a failed API call (429, 5xx, network) |
+| `-reviews` | 20 | newest reviews kept per product (0 = none) |
+| `-no-size-chart` | false | skip the size guide (fast test run) |
+| `-headless` | false | hide the Chrome window (the site currently blocks this) |
+| `-out`, `-json` | output/... | output paths |
+
+Ctrl+C stops the crawl early and still saves what was collected. To continue a stopped crawl:
+
+```bash
+go run ./cmd/crawler -limit 250 -resume
+```
+
+A quick smoke test: `go run ./cmd/crawler -limit 5 -workers 1`.
+
+## How the site works (what I found)
+
+`shop.adidas.jp` now redirects to `www.adidas.jp`. The pages are rendered with JavaScript, and the data comes from JSON APIs:
+
+| data | source |
+|---|---|
+| product list (48 per page) | `GET /api/plp/content-engine?query=メンズ-ウェア・服&start=N` |
+| product detail | `GET /api/products/{id}` |
+| sizes in stock | `GET /api/products/{id}/availability` |
+| rating summary, fit/length/comfort/quality | `GET /api/models/{model}/ratings?bazaarVoiceLocale=ja_JP` |
+| reviews | `GET /api/models/{model}/reviews?bazaarVoiceLocale=ja_JP&includeLocales=ja*,en*&limit=N&offset=0&sort=newest` |
+| size table | **no API**: HTML `<table>`s inside the "サイズガイド" `<dialog>` of the product page |
+
+Notes:
+- The ratings API returns zeros without `bazaarVoiceLocale`, and the reviews API fails without `includeLocales`. The page itself shows Japanese and English reviews, so the default is `ja*,en*`.
+- The men's wear list also contains caps, bags and pet items. Only `category == "clothing"` is kept.
+- Coordinated products are the "complete-the-look" links in the product detail.
+- The size guide has two sections: `実寸サイズ` (measured product sizes) and `メンズ参考サイズ` (reference body sizes) with Tops / Bottoms tabs. Every tab's table is already in the DOM with its own `<caption>`, so each table is stored as `<section> / <caption>`, e.g. `メンズ参考サイズ / Bottoms`.
+- Bot protection (Akamai): headless Chrome gets 403 whatever the user agent. A visible Chrome works, but only with its own user agent (a hardcoded one that does not match Chrome's client hints gets 403), and only after the home page's scripts have run for a few seconds. The crawler waits 5 s before the first API call and, at the start, retries with longer waits.
+- During a crawl the site can block for about 10 minutes (seen with 3 tabs at 2 req/s, hence the slower defaults). A block is detected both as a 403 from an API and as the block page ("Reference Error ...") instead of the product page. Blocked products are **not skipped**: all workers pause together (2, 4, 8, 10, 10 minutes), reload the home page and retry the same product. If the site still blocks after the last pause, the crawl stops and saves what it has; `-resume` continues later.
+- Some attributes change type between products (`productfit` is a list, not a string), so list attributes accept both.
+
+## Bot protection: what happened during the real crawl
+
+The task was written for the old `shop.adidas.jp`. The new site is behind Akamai bot protection, and most of the work of the real crawl was learning its limits. Everything below was measured on 22 December 2026 (times are local, UTC+6); `scripts/block_timeline.py` rebuilds these timelines from the crawler's log.
+
+### First contact
+
+| try | result |
+|---|---|
+| `curl` with a browser user agent | 403 |
+| headless Chrome (any user agent) | 403 "Access Denied" page |
+| visible Chrome with a hardcoded Windows / Chrome 131 user agent | 403: the user agent does not match the client hints Chrome sends |
+| visible Chrome, its own user agent, API called right after the page loads | 403 |
+| visible Chrome, its own user agent, API called **5 s** after the home page loaded | 200 |
+
+So the crawler runs a visible Chrome with its own user agent, opens the home page, waits for the site's scripts to set their cookies, and only then calls the APIs with `fetch()` from inside the page.
+
+### Full crawl runs
+
+| start | settings | what happened |
+|---|---|---|
+| 12:10 | 3 tabs, 2 req/s | **6 products in 20 s, then blocked.** The first version skipped blocked products and lost 247 of 300 that way. The block lifted after about 10 minutes. |
+| 12:24 | 2 tabs, 1 req/s, pause on block | blocked at the start, unblocked after 4.4 min; **21 products in 2.2 min, then blocked**; still blocked 13 min later, stopped |
+| 12:49 | 1 tab, 0.3 req/s | blocked at the start, gave up after 4.5 min (0 products) |
+| 14:24 | 1 tab, 0.3 req/s | still blocked at the start, about 2 hours after the block began, on the same IP address |
+| 16:24 | 1 tab, 0.3 req/s, another network | unblocked after 1.5 min; **20 products in 6.2 min, then blocked**; unblocked after 14.9 min, **1 product**, blocked; unblocked after 14.8 min, **1 product**, blocked; stopped (22 products) |
+| 17:18 | 1 tab, 0.3 req/s, 90 s pause per product | pacing run (see `HANDOFF.md` for its status) |
+
+### Findings
+
+- **The limit is about the number of product pages, not the request rate.** At 2 req/s with 3 tabs the block came after 21 products (2.2 min); at 0.3 req/s with one tab after 20 products (6.2 min). Slowing the requests alone did not help.
+- **A block lasts about 15 minutes** (10 the first time) and is not extended by the crawler's retries during the pause.
+- **After a block the full allowance does not come back:** twice in a row the site allowed exactly one product before blocking again. So the count is kept over a longer window than the block itself.
+- **The block is tied to the IP address.** The same address was still blocked two hours later; from another network the site answered again within seconds.
+- **What the crawler does about it:** it never skips a blocked product. All tabs pause together (2, 4, 8, 10, 10 minutes), reload the home page and retry the same product. It recognises a block both as a 403 from an API and as the "Reference Error" page in place of a product page (the first version saved those as products with an empty size table). After five pauses in a row it stops, saves, and `-resume` continues later. For a full crawl it paces itself with `-product-delay` to stay under the limit instead of running into it.
+- **What it does not do:** no proxy rotation, no fingerprint spoofing, no fake mouse movement. Those would be getting around the site's protection rather than respecting it.
+
+### Other things found on the live site
+
+- `productfit` is a list on the live site (`["スリムフィット"]`), not a string; the first version failed to decode every such product.
+- The size guide is a native `<dialog>`, not `[role="dialog"]`, and every tab's table is already in the DOM; the first version read no size table at all.
+- Special functions are in `attribute_list.technologies` (in katakana, e.g. クライマクール, with English IDs in `technologies_ids`); `product_highlights`, which looked like the right field, does not exist in real responses.
+- The grey category label above the product name (`メンズ パフォーマンス`) only comes from the list API's `subTitle`.
+
+Each of these has a test built from a real response in `internal/adidas/testdata/`.
+
+## Design
+
+```
+cmd/crawler/        flags, Ctrl+C handling, -resume, checkpoints, saving the files
+internal/crawler/   the job: product list, then a worker pool; cooldown.go pauses every tab on a block
+internal/browser/   chromedp: one Chrome, one tab per worker, fetch() inside the page, size guide reader
+internal/adidas/    URLs, API response structs, conversion to the model (pure functions, unit tested)
+internal/model/     the clean Product type that the exporters use
+internal/export/    Excel writer (excelize)
+scripts/            block_timeline.py: block timeline from the crawler's log
+```
+
+The current state of the crawl and the next steps are in [`HANDOFF.md`](HANDOFF.md).
+
+**Why a real browser (chromedp) and not `net/http`?**
+1. The size table only exists in the page's DOM after clicking "サイズガイド".
+2. The site has bot protection: plain HTTP (even `curl` with a browser user agent) gets 403. Calling the APIs with `fetch()` from inside a real page sends the same cookies and headers as the site's own JavaScript, so it behaves like a normal visitor.
+
+**Politeness and reliability**
+- One shared `rate.Limiter` (`-rps`, default 1 req/s) for every tab together.
+- Limited concurrency: `-workers` tabs (default 2).
+- Optional pause after every product (`-product-delay`), because the site limits the number of product pages, not only the request rate.
+- Blocks are waited out, not skipped (see below), and every `-checkpoint` products both files are saved, so a long crawl that dies loses little.
+- Retries with exponential backoff and jitter for network errors, 429 and 5xx. A 404 is not retried.
+- Per-request timeouts. Only the product detail is required. If availability, ratings, reviews or the size chart fail, the product is kept and the problem is written to the `warnings` column.
+- If a later list page fails, the crawl continues with the products already listed.
+- Ctrl+C saves a partial file. A product that was cut off half way is left out instead of saved incomplete.
+- Flags are checked at start (`-workers 0`, `-rps 0` etc. are rejected).
+
+**Testability**: everything that parses data lives in `internal/adidas` and takes plain structs, so it is tested with saved API responses in `internal/adidas/testdata/`. The Excel writer is tested by writing a file and reading it back.
+
+## Spreadsheet layout
+
+All sheets are joined by `product_id`. Data with many rows per product (size table, reviews, images) is in long format, so it stays easy to filter and pivot.
+
+| sheet | one row per | columns |
+|---|---|---|
+| Products | product | URL, breadcrumb, category (e.g. メンズ パフォーマンス), division (ウェア・服), name, prices, available sizes, sense of size, description title/text/items, special functions, care, keyword tags (comma-separated), rating summary, warnings |
+| SizeChart | size-table cell | product_id, table, measurement, size, value (long format, for filtering and pivots) |
+| SizeChartWide | measurement | product_id, table, measurement, then one column per size, smallest first (laid out like the page: J/ sizes, then international sizes) |
+| Ratings | product | rating, review count, recommend %, fit, length, comfort, quality, 5★..1★ counts |
+| Reviews | review | product_id, date, rating, title, text, reviewer ID, recommended, helpful votes, locale |
+| Coordinates | coordinated product | product_id, coordinated product ID, name, price, image URL, page URL |
+| Images | image or video | product_id, position, kind, URL |
+| About | — | what each sheet and derived column means |
+
+`output/sample_from_fixtures.xlsx` is a small sample built from one saved product (not crawl output), so you can see the layout without running the crawler.
+
+## Decisions and limitations
+
+- **Sense of size**: the new site has no size slider. It is taken from the reviewers' average "Fit" rating (1 = too tight, 5 = too loose): below 2.6 is 小さめ, above 3.4 is 大きめ, otherwise ちょうどいい. The raw number is kept too.
+- **Keyword tags**: the old page had tag links at the bottom; the new page does not. Tags are built from the page keywords plus the product attributes (brand, category, colour, sport, product type, functions, technologies, features such as 通気性 / 速乾) and joined with commas.
+- **Category**: the grey label above the product name. The list API sends it as `subTitle` (e.g. メンズ パフォーマンス); without it, it is built the same way (gender + brand line). The product group (ウェア・服) is in `division`.
+- **Special functions**: the product's `technologies` attribute (e.g. `CLIMACOOL (クライマクール)`, `AEROREADY (エアロレディ)`), then bullet points that name a technology (UPF, テックフィット, recycled material, etc.). The new site has no separate text per technology, so the description is the longest bullet point or description sentence that mentions it. Lifestyle products (Originals) usually have none.
+- **Reviews**: the newest `-reviews` reviews per product. Total counts are in the Ratings sheet.
+- The size guide is read from the page, so if adidas changes that panel's HTML, only `internal/browser/browser.go` (`sizeGuideJS`) needs updating.
