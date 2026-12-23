@@ -34,6 +34,12 @@ type Config struct {
 	// CheckpointEvery products, so a long crawl that dies loses little.
 	Checkpoint      func([]model.Product)
 	CheckpointEvery int
+
+	// StopOnBlock ends the run at the first block instead of pausing. Used in
+	// batch mode: once the site blocks a browser session, the same session
+	// gets only one product per unblock, so it is better to stop and start a
+	// new run after a break.
+	StopOnBlock bool
 }
 
 type Crawler struct {
@@ -182,6 +188,10 @@ func (c *Crawler) withCooldown(ctx context.Context, tab *browser.Tab, worker int
 				c.cooldown.ok()
 			}
 			return err
+		}
+		if c.cfg.StopOnBlock {
+			c.log.Warn("blocked by bot protection, stopping this run", "worker", worker, "id", id)
+			return ErrBlocked
 		}
 		d, ok := c.cooldown.blocked(time.Now())
 		if !ok {

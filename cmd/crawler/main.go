@@ -33,6 +33,7 @@ func main() {
 		delay    = flag.Duration("product-delay", 0, "pause after each product per tab, e.g. 90s (the site blocks after ~20 products in a row)")
 		every    = flag.Int("checkpoint", 10, "save the files after every N new products (0 = only at the end)")
 		refetch  = flag.Bool("refetch-size", false, "only visit again the products in the -json file whose size chart is empty")
+		batch    = flag.Int("batch", 0, "crawl at most N new products in this run, then save and stop (0 = up to -limit); stops at the first block")
 		retries  = flag.Int("retries", 3, "retries for a failed API call")
 		reviews  = flag.Int("reviews", 20, "newest reviews to keep per product (0 = none)")
 		locales  = flag.String("review-locales", "ja*,en*", "review languages, same as the product page shows")
@@ -54,8 +55,8 @@ func main() {
 		fmt.Fprintln(os.Stderr, "invalid flag: -resume and -refetch-size need the -json file of the earlier run")
 		os.Exit(2)
 	}
-	if *delay < 0 || *every < 0 {
-		fmt.Fprintln(os.Stderr, "invalid flag: -product-delay and -checkpoint must not be negative")
+	if *delay < 0 || *every < 0 || *batch < 0 {
+		fmt.Fprintln(os.Stderr, "invalid flag: -product-delay, -checkpoint and -batch must not be negative")
 		os.Exit(2)
 	}
 	if *refetch {
@@ -66,7 +67,7 @@ func main() {
 		return
 	}
 	if err := run(log, *limit, *workers, *rps, *retries, *reviews, *locales, *query, *noSize, *headless, *resume,
-		*delay, *every, *out, *jsonOut); err != nil {
+		*delay, *every, *batch, *out, *jsonOut); err != nil {
 		log.Error("crawler failed", "err", err)
 		os.Exit(1)
 	}
@@ -89,7 +90,7 @@ func checkFlags(limit, workers int, rps float64, retries, reviews int) error {
 }
 
 func run(log *slog.Logger, limit, workers int, rps float64, retries, reviews int,
-	locales, query string, noSize, headless, resume bool, delay time.Duration, every int, out, jsonOut string) error {
+	locales, query string, noSize, headless, resume bool, delay time.Duration, every, batch int, out, jsonOut string) error {
 	// Ctrl+C stops the crawl, and we still save what we collected.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
@@ -122,9 +123,15 @@ func run(log *slog.Logger, limit, workers int, rps float64, retries, reviews int
 	defer b.Close()
 
 	start := time.Now()
+	want := limit - len(existing)
+	if batch > 0 && batch < want {
+		want = batch // batch mode: a short run that stops well before the site's limit
+		log.Info("batch mode", "new_products", want, "total_after", len(existing)+want, "target", limit)
+	}
 	c := crawler.New(crawler.Config{
 		Query:         query,
-		Limit:         limit - len(existing),
+		Limit:         want,
+		StopOnBlock:   batch > 0,
 		Workers:       workers,
 		ReviewLimit:   reviews,
 		ReviewLocales: locales,
