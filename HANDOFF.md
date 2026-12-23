@@ -38,6 +38,9 @@ State of the work on 22 December 2026, 18:00 (UTC+6). Deadline for the submissio
 ## Before submitting
 
 - [ ] At least 200 products in `output/adidas_men.xlsx` (the task asks for 200 to 300).
+- [ ] Fill in missing size charts: 6 of the first 61 products have none (all `メンズ スポーツウェア`; unclear whether they have no size guide or the button had not appeared). After the crawl, run
+      `go run ./cmd/crawler -refetch-size -workers 1 -rps 0.3 -product-delay 3m30s`
+      (not while the crawl runs: both write the same files). Products that still have none keep the warning.
 - [ ] Open the file and check: `warnings` column mostly empty, `SizeChart` / `SizeChartWide` filled, special functions present for performance wear.
 - [ ] Add the final run to the README table under *Full crawl runs* (start time, settings, products, blocks).
 - [ ] Commit `output/adidas_men.xlsx` (the JSON stays out of git, see `.gitignore`).

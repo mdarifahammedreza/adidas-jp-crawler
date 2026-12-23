@@ -29,6 +29,7 @@ Useful flags:
 | `-resume` | false | keep the products already in the `-json` file and only crawl the missing ones |
 | `-product-delay` | 0 | pause after each product, per tab (e.g. `90s`), to stay under the site's limit |
 | `-checkpoint` | 10 | save both files after every N new products (0 = only at the end) |
+| `-refetch-size` | false | after a crawl: visit again only the saved products whose size chart is empty |
 | `-retries` | 3 | retries for a failed API call (429, 5xx, network) |
 | `-reviews` | 20 | newest reviews kept per product (0 = none) |
 | `-no-size-chart` | false | skip the size guide (fast test run) |
@@ -166,4 +167,5 @@ All sheets are joined by `product_id`. Data with many rows per product (size tab
 - **Category**: the grey label above the product name. The list API sends it as `subTitle` (e.g. メンズ パフォーマンス); without it, it is built the same way (gender + brand line). The product group (ウェア・服) is in `division`.
 - **Special functions**: the product's `technologies` attribute (e.g. `CLIMACOOL (クライマクール)`, `AEROREADY (エアロレディ)`), then bullet points that name a technology (UPF, テックフィット, recycled material, etc.). The new site has no separate text per technology, so the description is the longest bullet point or description sentence that mentions it. Lifestyle products (Originals) usually have none.
 - **Reviews**: the newest `-reviews` reviews per product. Total counts are in the Ratings sheet.
+- **Missing size charts**: a page without a サイズガイド button gets the warning `size chart: no size guide button on the page`. Some products really have none, but it also happens when the page was not fully rendered or was half blocked. `-refetch-size` visits only those products again after the crawl.
 - The size guide is read from the page, so if adidas changes that panel's HTML, only `internal/browser/browser.go` (`sizeGuideJS`) needs updating.
