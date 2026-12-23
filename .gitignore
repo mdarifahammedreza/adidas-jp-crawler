@@ -1,5 +1,3 @@
-# raw JSON copy of the crawl (the xlsx is the deliverable)
-output/*.json
 # built binaries
 /crawler
 /crawler.exe
