@@ -42,3 +42,11 @@ func TestCooldown(t *testing.T) {
 		t.Errorf("after ok: %v %v", d, ok)
 	}
 }
+
+func TestWithoutSizeWarnings(t *testing.T) {
+	in := []string{"ratings: http 500", "size chart: no size guide button on the page", "size chart: size guide: empty"}
+	got := withoutSizeWarnings(in)
+	if len(got) != 1 || got[0] != "ratings: http 500" {
+		t.Errorf("got %q", got)
+	}
+}

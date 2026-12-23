@@ -32,6 +32,7 @@ func main() {
 		resume   = flag.Bool("resume", false, "keep the products in the -json file and only crawl the missing ones")
 		delay    = flag.Duration("product-delay", 0, "pause after each product per tab, e.g. 90s (the site blocks after ~20 products in a row)")
 		every    = flag.Int("checkpoint", 10, "save the files after every N new products (0 = only at the end)")
+		refetch  = flag.Bool("refetch-size", false, "only visit again the products in the -json file whose size chart is empty")
 		retries  = flag.Int("retries", 3, "retries for a failed API call")
 		reviews  = flag.Int("reviews", 20, "newest reviews to keep per product (0 = none)")
 		locales  = flag.String("review-locales", "ja*,en*", "review languages, same as the product page shows")
@@ -49,13 +50,20 @@ func main() {
 		flag.Usage()
 		os.Exit(2)
 	}
-	if *resume && *jsonOut == "" {
-		fmt.Fprintln(os.Stderr, "invalid flag: -resume needs the -json file of the earlier run")
+	if (*resume || *refetch) && *jsonOut == "" {
+		fmt.Fprintln(os.Stderr, "invalid flag: -resume and -refetch-size need the -json file of the earlier run")
 		os.Exit(2)
 	}
 	if *delay < 0 || *every < 0 {
 		fmt.Fprintln(os.Stderr, "invalid flag: -product-delay and -checkpoint must not be negative")
 		os.Exit(2)
+	}
+	if *refetch {
+		if err := refetchSizes(log, *query, *rps, *retries, *headless, *delay, *out, *jsonOut); err != nil {
+			log.Error("refetch failed", "err", err)
+			os.Exit(1)
+		}
+		return
 	}
 	if err := run(log, *limit, *workers, *rps, *retries, *reviews, *locales, *query, *noSize, *headless, *resume,
 		*delay, *every, *out, *jsonOut); err != nil {
@@ -157,6 +165,49 @@ func run(log *slog.Logger, limit, workers int, rps float64, retries, reviews int
 	// The partial file is saved, but the run did not finish: exit with an error
 	// so a script (or a person) does not take it for a complete crawl.
 	return crawlErr
+}
+
+// refetchSizes visits again only the saved products without a size chart and
+// saves both files with whatever it filled in. Run it after the crawl, not
+// next to it: both write the same files.
+func refetchSizes(log *slog.Logger, query string, rps float64, retries int, headless bool,
+	delay time.Duration, out, jsonOut string) error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+
+	products, err := loadJSON(jsonOut)
+	if err != nil {
+		return err
+	}
+	missing := 0
+	for _, p := range products {
+		if len(p.SizeChart) == 0 {
+			missing++
+		}
+	}
+	log.Info("refetching size charts", "products", len(products), "without_size_chart", missing)
+	if missing == 0 {
+		return nil
+	}
+
+	b, err := browser.New(context.Background(), browser.Options{
+		Headless:   headless,
+		MaxRetries: retries,
+		Limiter:    rate.NewLimiter(rate.Limit(rps), 1),
+	})
+	if err != nil {
+		return err
+	}
+	defer b.Close()
+
+	c := crawler.New(crawler.Config{Query: query, Workers: 1, ProductDelay: delay}, b, log)
+	filled, refetchErr := c.RefetchSizeCharts(ctx, products)
+	// Save even after Ctrl+C or a block: what was filled in is kept.
+	if err := save(out, jsonOut, products); err != nil {
+		return err
+	}
+	log.Info("refetch done", "filled", filled, "still_missing", missing-filled)
+	return refetchErr
 }
 
 func loadJSON(path string) ([]model.Product, error) {

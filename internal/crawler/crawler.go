@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -143,39 +144,121 @@ func (c *Crawler) Run(parent context.Context) ([]model.Product, error) {
 // pauses (see cooldown), this tab reloads the home page so the site's script
 // can renew its cookie, and the same product is tried again.
 func (c *Crawler) crawlWithCooldown(ctx context.Context, tab *browser.Tab, worker int, it adidas.ListItem) (model.Product, error) {
+	var p model.Product
+	err := c.withCooldown(ctx, tab, worker, it.ProductID, func() error {
+		var err error
+		p, err = c.crawlProduct(ctx, tab, it)
+		return err
+	})
+	return p, err
+}
+
+// withCooldown runs try until it is not blocked. On a block every worker
+// pauses (see cooldown), then this tab reloads the home page and tries again.
+// It returns ErrBlocked when the site kept blocking after every pause.
+func (c *Crawler) withCooldown(ctx context.Context, tab *browser.Tab, worker int, id string, try func() error) error {
 	rewarm := false
 	for {
 		if d := c.cooldown.wait(time.Now()); d > 0 {
 			if err := sleep(ctx, d); err != nil {
-				return model.Product{}, err
+				return err
 			}
 			rewarm = true
 		}
 		if rewarm {
 			if _, err := tab.Open(ctx, adidas.BaseURL+"/"); err == nil {
 				if err := sleep(ctx, 5*time.Second); err != nil {
-					return model.Product{}, err
+					return err
 				}
 			} else if ctx.Err() != nil {
-				return model.Product{}, ctx.Err()
+				return ctx.Err()
 			}
 			rewarm = false
 		}
 
-		p, err := c.crawlProduct(ctx, tab, it)
+		err := try()
 		if !errors.Is(err, browser.ErrForbidden) {
 			if err == nil {
 				c.cooldown.ok()
 			}
-			return p, err
+			return err
 		}
 		d, ok := c.cooldown.blocked(time.Now())
 		if !ok {
-			return model.Product{}, ErrBlocked
+			return ErrBlocked
 		}
-		c.log.Warn("blocked by bot protection, all workers pause", "worker", worker, "id", it.ProductID,
+		c.log.Warn("blocked by bot protection, all workers pause", "worker", worker, "id", id,
 			"resume_in", d.Round(time.Second))
 	}
+}
+
+// RefetchSizeCharts visits again the products whose size chart is empty and
+// fills it in place. That happens when the サイズガイド button had not appeared
+// in time, or the page was half blocked. It uses one tab, the same cooldown on
+// blocks and the same ProductDelay, and returns how many products now have a
+// size chart. Products that really have no size guide keep the warning.
+func (c *Crawler) RefetchSizeCharts(ctx context.Context, ps []model.Product) (int, error) {
+	tab, err := c.browser.NewTab()
+	if err != nil {
+		return 0, err
+	}
+	defer tab.Close()
+	if _, err := c.warmUp(ctx, tab); err != nil {
+		return 0, err
+	}
+
+	filled, first := 0, true
+	for i := range ps {
+		p := &ps[i]
+		if len(p.SizeChart) > 0 {
+			continue
+		}
+		if !first && c.cfg.ProductDelay > 0 {
+			if err := sleep(ctx, c.cfg.ProductDelay); err != nil {
+				return filled, err
+			}
+		}
+		first = false
+
+		var tables []adidas.SizeTable
+		err := c.withCooldown(ctx, tab, 1, p.ID, func() error {
+			if _, err := tab.Open(ctx, p.PageURL); err != nil {
+				return err
+			}
+			var err error
+			tables, err = tab.SizeTables(ctx)
+			return err
+		})
+		if errors.Is(err, ErrBlocked) || ctx.Err() != nil {
+			if err == nil {
+				err = ctx.Err()
+			}
+			return filled, err
+		}
+		p.Warnings = withoutSizeWarnings(p.Warnings)
+		if err != nil {
+			p.Warnings = append(p.Warnings, "size chart: "+err.Error())
+			c.log.Info("size chart still missing", "id", p.ID, "err", err)
+			continue
+		}
+		p.SizeChart = adidas.SizeChartCells(tables)
+		if len(p.SizeChart) > 0 {
+			filled++
+		}
+		c.log.Info("size chart refetched", "id", p.ID, "cells", len(p.SizeChart))
+	}
+	return filled, nil
+}
+
+// withoutSizeWarnings drops the size chart warnings of an earlier attempt.
+func withoutSizeWarnings(ws []string) []string {
+	var out []string
+	for _, w := range ws {
+		if !strings.HasPrefix(w, "size chart:") {
+			out = append(out, w)
+		}
+	}
+	return out
 }
 
 // listProducts pages through the list API until it has Limit clothing items.

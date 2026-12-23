@@ -29,6 +29,11 @@ var ErrNotFound = errors.New("not found")
 // away does not help; the page's own scripts need time to set a valid cookie.
 var ErrForbidden = errors.New("forbidden by bot protection")
 
+// ErrNoSizeGuide means the page has no サイズガイド button. Some products
+// really have none, but it also happens when the page was not fully rendered,
+// so it is reported (as a warning) instead of silently giving an empty table.
+var ErrNoSizeGuide = errors.New("no size guide button on the page")
+
 type Options struct {
 	Headless   bool
 	MaxRetries int           // extra attempts after the first one
@@ -214,8 +219,8 @@ const sizeGuideJS = `(async () => {
 })()`
 
 // SizeTables reads the size guide of the page that is open in this tab.
-// A product without a size guide button gives no tables and no error. A button
-// that opens no readable table is an error, so it shows up in the warnings.
+// A page without a size guide button gives ErrNoSizeGuide, and a button that
+// opens no readable table gives another error; both end up in the warnings.
 func (t *Tab) SizeTables(ctx context.Context) ([]adidas.SizeTable, error) {
 	ctx, cancel := t.runCtx(ctx, 40*time.Second)
 	defer cancel()
@@ -227,8 +232,10 @@ func (t *Tab) SizeTables(ctx context.Context) ([]adidas.SizeTable, error) {
 		return nil, err
 	}
 	switch res.Status {
-	case "ok", "no-button":
+	case "ok":
 		return res.Tables, nil
+	case "no-button":
+		return nil, ErrNoSizeGuide
 	default:
 		return nil, fmt.Errorf("size guide: %s", res.Status)
 	}
