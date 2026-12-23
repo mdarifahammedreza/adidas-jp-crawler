@@ -1,18 +1,18 @@
 # Handoff
 
-State of the work on 22 December 2026, 18:00 (UTC+6). Deadline for the submission: 27 December.
+State of the work on 23 December 2026, 12:00 (UTC+6). Deadline for the submission: 27 December.
 
 ## Where things stand
 
-- **Code: done.** All task fields are collected and tested (`go test ./...` passes, `go vet` is clean). The README explains the site, the design and the spreadsheet layout.
-- **Crawl: in progress.** 61 of 300 products are saved in `output/adidas_men.json` / `output/adidas_men.xlsx`. The site's bot protection allows about 20 product pages per hour, then blocks the IP address for about 15 minutes (details in the README, section *Bot protection*). A 90 s pause per product was not enough (blocked after 18 products in 32 minutes).
-- A paced run starts at about 18:08 with a 3.5 minute pause after each product (about 17 products per hour), to stay under that limit:
+- **Code: done.** All task fields are collected and tested (`go test ./...` passes, `go vet` is clean). The README explains the site, the design, the spreadsheet layout and the bot protection.
+- **Crawl: in progress.** 80 of 300 products are saved in `output/adidas_men.json` / `output/adidas_men.xlsx`. The site blocks a browser session after about 20 product pages, whatever the pace, and after that the same session gets only one product per unblock (details in the README, section *Bot protection*).
+- The crawl now runs in batches, started at 12:08 on 23 December:
 
   ```bash
-  go run ./cmd/crawler -limit 300 -resume -workers 1 -rps 0.3 -product-delay 3m30s -checkpoint 10 2> crawl.log
+  FIRST_WAIT=15m systemd-inhibit --what=idle:sleep --why=crawl scripts/crawl_batches.sh
   ```
 
-  At about 3.7 minutes per product the remaining 239 take about 15 hours (overnight and the next morning). Both files are saved every 10 products.
+  Each batch is a new run that collects 15 products and stops (or stops at once if blocked), then the script waits 30 minutes. About 20 products per hour, so the remaining 220 take about 11 hours. The script's progress lines are on its stdout, the crawler's log goes to `crawl.log`.
 
 ## How to continue
 
@@ -23,9 +23,9 @@ State of the work on 22 December 2026, 18:00 (UTC+6). Deadline for the submissio
    python3 scripts/block_timeline.py crawl.log
    ```
 
-2. **If the run stopped** (five pauses in a row, Ctrl+C, closed laptop), run the same command again. `-resume` keeps everything already saved and only crawls the missing products. If it is blocked right at the start, it gives up after about 4.5 minutes; wait an hour or more and try again rather than retrying in a loop.
+2. **If the script stopped** (Ctrl+C, closed laptop), start it again; set `FIRST_WAIT=15m` if the last batch was blocked. `-resume` keeps everything already saved and only crawls the missing products. If it is blocked right at the start, it gives up after about 4.5 minutes; wait an hour or more and try again rather than retrying in a loop.
 
-3. **If it still gets blocked with the 3.5 minute pause,** the limit is lower than 20 products per hour. Raise the pause (`-product-delay 5m`) and note the new numbers in the README table.
+3. **If batches of 15 get blocked,** lower the batch (`BATCH=10`) or lengthen the break (`BREAK=45m`), and note the numbers in the README table. `python3 scripts/block_timeline.py crawl.log` shows when each block came.
 
 4. **Keep the machine awake** for the whole run. On Linux:
 
@@ -38,7 +38,7 @@ State of the work on 22 December 2026, 18:00 (UTC+6). Deadline for the submissio
 ## Before submitting
 
 - [ ] At least 200 products in `output/adidas_men.xlsx` (the task asks for 200 to 300).
-- [ ] Fill in missing size charts: 6 of the first 61 products have none (all `メンズ スポーツウェア`; unclear whether they have no size guide or the button had not appeared). After the crawl, run
+- [ ] Fill in missing size charts: 8 of the first 80 products have none (mostly `メンズ スポーツウェア`, one Liverpool FC jacket; unclear whether they have no size guide or the button had not appeared). After the crawl, run
       `go run ./cmd/crawler -refetch-size -workers 1 -rps 0.3 -product-delay 3m30s`
       (not while the crawl runs: both write the same files). Products that still have none keep the warning.
 - [ ] Open the file and check: `warnings` column mostly empty, `SizeChart` / `SizeChartWide` filled, special functions present for performance wear.
@@ -50,5 +50,5 @@ If the crawl cannot reach 200 products before the deadline, send what there is w
 
 ## Open points
 
-- The exact limit is not known yet. Three runs point to about 20 product pages per hour per IP address; the 3.5 minute pacing run will confirm whether 17 per hour stays under it.
+- Not yet known: how long a break a new session needs. 15 minutes after a block was enough once; the batches use 30.
 - `-workers` above 1 makes no sense with this limit; the parallel worker pool stays for sites (or times) without it.

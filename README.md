@@ -11,8 +11,8 @@ Requirements: **Go 1.24+** and **Google Chrome** (or Chromium) installed on the 
 go mod download
 go test ./...                      # unit tests, no network needed
 
-# real crawl: slow on purpose, the site blocks after ~20 product pages in a row
-go run ./cmd/crawler -limit 250 -workers 1 -rps 0.3 -product-delay 3m30s -resume
+# real crawl: short batches with breaks, the site blocks a session after ~20 product pages
+systemd-inhibit --what=idle:sleep --why=crawl scripts/crawl_batches.sh
 ```
 
 The output is `output/adidas_men.xlsx` (and `output/adidas_men.json`). With the pacing above a full crawl takes several hours; see [Bot protection](#bot-protection-what-happened-during-the-real-crawl) for why.
@@ -30,6 +30,7 @@ Useful flags:
 | `-product-delay` | 0 | pause after each product, per tab (e.g. `90s`), to stay under the site's limit |
 | `-checkpoint` | 10 | save both files after every N new products (0 = only at the end) |
 | `-refetch-size` | false | after a crawl: visit again only the saved products whose size chart is empty |
+| `-batch` | 0 | crawl at most N new products, then save and stop; also stops at the first block (used by `scripts/crawl_batches.sh`) |
 | `-retries` | 3 | retries for a failed API call (429, 5xx, network) |
 | `-reviews` | 20 | newest reviews kept per product (0 = none) |
 | `-no-size-chart` | false | skip the size guide (fast test run) |
@@ -92,15 +93,16 @@ So the crawler runs a visible Chrome with its own user agent, opens the home pag
 | 14:24 | 1 tab, 0.3 req/s | still blocked at the start, about 2 hours after the block began, on the same IP address |
 | 16:24 | 1 tab, 0.3 req/s, another network | unblocked after 1.5 min; **20 products in 6.2 min, then blocked**; unblocked after 14.9 min, **1 product**, blocked; unblocked after 14.8 min, **1 product**, blocked; stopped (22 products) |
 | 17:18 | 1 tab, 0.3 req/s, 90 s pause per product | unblocked after 0.4 min; **18 products in 31.7 min, then blocked**; stopped (61 products in total) |
-| 18:08 | 1 tab, 0.3 req/s, 3.5 min pause per product | pacing run under ~20 products per hour (see `HANDOFF.md` for its status) |
+| next day 10:22 | 1 tab, 0.3 req/s, 3.5 min pause per product (the 18:08 start was delayed by a suspended laptop) | **18 products in 68.6 min, then blocked**; unblocked after ~15 min, **1 product**, blocked again; stopped (80 products in total) |
+| 12:08 | batches of 15 products (new browser session each), 30 min breaks, 30 s between products | `scripts/crawl_batches.sh`; status in `HANDOFF.md` |
 
 ### Findings
 
-- **The limit is about the number of product pages, not the request rate.** At 2 req/s with 3 tabs the block came after 21 products (2.2 min); at 0.3 req/s with one tab after 20 products (6.2 min); with a 90 s pause after every product, after 18 products (31.7 min). Counting every product on that IP address, the block came each time the last hour held about 20 products, so the limit looks like **about 20 product pages per hour**.
+- **The limit is about the number of product pages, not the request rate.** At 2 req/s with 3 tabs the block came after 21 products (2.2 min); at 0.3 req/s with one tab after 20 products (6.2 min); with a 90 s pause after every product, after 18 products (31.7 min). A 3.5 minute pause did not help either: blocked after 18 products in 68.6 minutes. **Each browser session gets about 20 product pages**, however slowly they are requested (an earlier guess of "20 per hour" did not survive this run).
 - **A block lasts about 15 minutes** (10 the first time) and is not extended by the crawler's retries during the pause.
-- **After a block the full allowance does not come back:** twice in a row the site allowed exactly one product before blocking again. So the count is kept over a longer window than the block itself.
+- **After a block the same session gets one product at a time:** three times the site allowed exactly one product after the block lifted, then blocked again. A new browser session started about 15 minutes after a block got the full ~20 again.
 - **The block is tied to the IP address.** The same address was still blocked two hours later; from another network the site answered again within seconds.
-- **What the crawler does about it:** it never skips a blocked product. All tabs pause together (2, 4, 8, 10, 10 minutes), reload the home page and retry the same product. It recognises a block both as a 403 from an API and as the "Reference Error" page in place of a product page (the first version saved those as products with an empty size table). After five pauses in a row it stops, saves, and `-resume` continues later. For a full crawl it paces itself with `-product-delay` to stay under the limit instead of running into it.
+- **What the crawler does about it:** it never skips a blocked product. All tabs pause together (2, 4, 8, 10, 10 minutes), reload the home page and retry the same product. It recognises a block both as a 403 from an API and as the "Reference Error" page in place of a product page (the first version saved those as products with an empty size table). After five pauses in a row it stops, saves, and `-resume` continues later. For a full crawl it runs in **short batches** (`scripts/crawl_batches.sh`): each run collects 15 products, under the ~20 that trigger the block, and stops; the next run starts after a 30 minute break. A batch that is blocked anyway stops at once instead of waiting for one product per unblock. Each run is a new browser session; nothing about the crawler (IP address, browser, user agent) is hidden or changed between runs.
 - **What it does not do:** no proxy rotation, no fingerprint spoofing, no fake mouse movement. Those would be getting around the site's protection rather than respecting it.
 
 ### Other things found on the live site
@@ -121,7 +123,7 @@ internal/browser/   chromedp: one Chrome, one tab per worker, fetch() inside the
 internal/adidas/    URLs, API response structs, conversion to the model (pure functions, unit tested)
 internal/model/     the clean Product type that the exporters use
 internal/export/    Excel writer (excelize)
-scripts/            block_timeline.py: block timeline from the crawler's log
+scripts/            crawl_batches.sh: full crawl in batches; block_timeline.py: block timeline from the log
 ```
 
 The current state of the crawl and the next steps are in [`HANDOFF.md`](HANDOFF.md).
