@@ -341,14 +341,26 @@ func (c *Crawler) warmUp(ctx context.Context, tab *browser.Tab) (adidas.ListResp
 				return first, nil
 			}
 		}
-		if !errors.Is(err, browser.ErrForbidden) {
+		if ctx.Err() != nil {
+			return adidas.ListResponse{}, ctx.Err()
+		}
+		// A block and a network hiccup (Wi-Fi reconnecting, a page load
+		// timeout) are both worth waiting out; one failed page load must not
+		// cost a whole batch.
+		blocked := errors.Is(err, browser.ErrForbidden)
+		if attempt == len(pauses) {
+			if blocked {
+				return adidas.ListResponse{}, fmt.Errorf("blocked at the start (%w); wait a while and try again", err)
+			}
 			return adidas.ListResponse{}, err
 		}
-		if attempt == len(pauses) {
-			return adidas.ListResponse{}, fmt.Errorf("blocked at the start (%w); wait a while and try again", err)
+		if blocked {
+			c.log.Warn("blocked by bot protection, waiting before reloading the home page",
+				"attempt", attempt+1, "wait", pauses[attempt])
+		} else {
+			c.log.Warn("home page failed, waiting before trying again",
+				"attempt", attempt+1, "wait", pauses[attempt], "err", err)
 		}
-		c.log.Warn("blocked by bot protection, waiting before reloading the home page",
-			"attempt", attempt+1, "wait", pauses[attempt])
 		if err := sleep(ctx, pauses[attempt]); err != nil {
 			return adidas.ListResponse{}, err
 		}
