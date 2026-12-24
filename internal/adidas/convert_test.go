@@ -174,6 +174,22 @@ func TestProductFitList(t *testing.T) {
 	}
 }
 
+// The pricing block of a discounted product, as the live API sent it for
+// JD1160 on 24 December 2026. None of the 300 crawled men's wear products was
+// on sale, so this is the only check of the sale price path.
+func TestSalePrice(t *testing.T) {
+	var r ProductResponse
+	in := `{"id":"JD1160","pricing_information":{"currentPrice":3784,"discount_text":"-20%",
+		"sale_price":3784,"sale_price_no_vat":3440,"standard_price":4730,"standard_price_no_vat":4300}}`
+	if err := json.Unmarshal([]byte(in), &r); err != nil {
+		t.Fatal(err)
+	}
+	p := BuildProduct(Parts{Product: r})
+	if p.Price.Current != 3784 || p.Price.Standard != 4730 || p.Price.Sale != 3784 {
+		t.Errorf("price: %+v", p.Price)
+	}
+}
+
 func TestStringsUnmarshal(t *testing.T) {
 	cases := map[string]int{`["a","b"]`: 2, `"a"`: 1, `""`: 0, `null`: 0}
 	for in, want := range cases {

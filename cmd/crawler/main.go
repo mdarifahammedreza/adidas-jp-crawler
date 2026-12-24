@@ -35,16 +35,27 @@ func main() {
 		refetch  = flag.Bool("refetch-size", false, "only visit again the products in the -json file whose size chart is empty")
 		batch    = flag.Int("batch", 0, "crawl at most N new products in this run, then save and stop (0 = up to -limit); stops at the first block")
 		retries  = flag.Int("retries", 3, "retries for a failed API call")
-		reviews  = flag.Int("reviews", 20, "newest reviews to keep per product (0 = none)")
+		reviews  = flag.Int("reviews", 10, "newest reviews to keep per product, at most 10: the reviews API returns no more per request (0 = none)")
 		locales  = flag.String("review-locales", "ja*,en*", "review languages, same as the product page shows")
 		query    = flag.String("query", "メンズ-ウェア・服", "list API query (category)")
 		noSize   = flag.Bool("no-size-chart", false, "skip the size guide (faster, for testing)")
 		headless = flag.Bool("headless", false, "run Chrome without a window (adidas.jp currently blocks headless Chrome with 403)")
 		out      = flag.String("out", "output/adidas_men.xlsx", "Excel output path")
 		jsonOut  = flag.String("json", "output/adidas_men.json", "JSON output path (empty = skip)")
+		count    = flag.Bool("count", false, "print the number of products in the -json file and exit (used by scripts/crawl_batches.sh)")
 	)
 	flag.Parse()
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+
+	if *count {
+		products, err := loadJSON(*jsonOut)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		fmt.Println(len(products))
+		return
+	}
 
 	if err := checkFlags(*limit, *workers, *rps, *retries, *reviews); err != nil {
 		fmt.Fprintln(os.Stderr, "invalid flag:", err)

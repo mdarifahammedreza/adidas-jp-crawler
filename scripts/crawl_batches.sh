@@ -24,7 +24,7 @@ cd "$(dirname "$0")/.."
 go build -o crawler ./cmd/crawler || exit 1
 
 count() {
-  python3 -c "import json,sys; print(len(json.load(open(sys.argv[1]))))" "$JSON" 2>/dev/null || echo 0
+  ./crawler -count -json "$JSON" 2>/dev/null || echo 0
 }
 
 sleep "$FIRST_WAIT"

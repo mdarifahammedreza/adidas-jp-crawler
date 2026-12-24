@@ -44,7 +44,8 @@ go run ./cmd/crawler -refetch-size -workers 1 -rps 0.3 -product-delay 10s
 | `-refetch-size` | false | クロール後に、サイズ表が空の保存済み商品だけを再訪問する |
 | `-batch` | 0 | 新しい商品を最大 N 件だけクロールして保存・終了する。最初のブロックでも終了する（`scripts/crawl_batches.sh` が使用） |
 | `-retries` | 3 | 失敗した API 呼び出しの再試行回数（429、5xx、ネットワークエラー） |
-| `-reviews` | 20 | 商品ごとに保存する新しいレビューの件数（0 = 保存しない） |
+| `-reviews` | 10 | 商品ごとに保存する新しいレビューの件数。最大 10（レビュー API は 1 回のリクエストで 10 件までしか返さない）。0 = 保存しない |
+| `-count` | false | `-json` ファイルの商品数を表示して終了（`scripts/crawl_batches.sh` が使用） |
 | `-no-size-chart` | false | サイズガイドを読み飛ばす（高速なテスト用） |
 | `-headless` | false | Chrome のウィンドウを表示しない（現在サイトにブロックされる） |
 | `-out`, `-json` | output/... | 出力先のパス |
@@ -81,7 +82,7 @@ go run ./cmd/crawler -limit 250 -resume
 
 ## ボット対策：実際のクロールで起きたこと
 
-課題は旧サイト `shop.adidas.jp` を前提に書かれていました。新しいサイトは Akamai のボット対策の内側にあり、実際のクロール作業の大半はその制限を調べることでした。以下はすべて 2026 年 12 月 22〜24 日に計測したものです（時刻は現地時間、UTC+6）。`scripts/block_timeline.py` でクローラーのログからこのタイムラインを再現できます。
+課題は旧サイト `shop.adidas.jp` を前提に書かれていました。新しいサイトは Akamai のボット対策の内側にあり、実際のクロール作業の大半はその制限を調べることでした。以下はすべて 2026 年 12 月 22〜24 日に計測したものです（時刻は現地時間、UTC+6）。
 
 ### 最初のアクセス
 
@@ -156,10 +157,8 @@ internal/browser/   chromedp：Chrome 1 つ、ワーカーごとに 1 タブ、�
 internal/adidas/    URL、API レスポンスの構造体、モデルへの変換（純粋関数、ユニットテスト済み）
 internal/model/     エクスポーターが使う整理済みの Product 型
 internal/export/    Excel の書き出し（excelize）
-scripts/            crawl_batches.sh：バッチでの全件クロール。block_timeline.py：ログからブロックのタイムラインを作成
+scripts/            crawl_batches.sh：休憩を挟んだバッチでの全件クロール
 ```
-
-クロールの現状と次の手順は [`HANDOFF.md`](HANDOFF.md)（英語）にあります。
 
 **なぜ `net/http` ではなく実際のブラウザ（chromedp）なのか？**
 1. サイズ表は「サイズガイド」をクリックした後のページの DOM にしか存在しない。
@@ -193,15 +192,14 @@ scripts/            crawl_batches.sh：バッチでの全件クロール。block
 | Images | 画像または動画 | product_id、順番、種類、URL |
 | About | — | 各シートと算出した列の意味 |
 
-`output/sample_from_fixtures.xlsx` は保存済みの商品 1 件から作った小さなサンプルです（クロールの出力ではありません）。クローラーを動かさなくても構成を確認できます。
-
 ## 判断と制限事項
 
 - **サイズ感**：新しいサイトにはサイズ感のスライダーがない。レビューの平均「フィット」評価（1 = きつすぎる、5 = ゆるすぎる）から算出し、2.6 未満は 小さめ、3.4 を超えると 大きめ、それ以外は ちょうどいい とする。元の数値も保存している。
 - **キーワードタグ**：旧ページには下部にタグのリンクがあったが、新ページにはない。ページのキーワードと商品の属性（ブランド、カテゴリー、色、スポーツ、商品タイプ、機能、テクノロジー、通気性・速乾などの特徴）からタグを作り、カンマでつなげている。
 - **カテゴリー**：商品名の上にあるグレーのラベル。一覧 API が `subTitle` として返す（例：メンズ パフォーマンス）。ない場合は同じ方法（性別 + ブランドライン）で作る。商品グループ（ウェア・服）は `division` に入れている。
 - **特殊機能**：商品の `technologies` 属性（例：`CLIMACOOL (クライマクール)`、`AEROREADY (エアロレディ)`）と、テクノロジー名を含む箇条書き（UPF、テックフィット、リサイクル素材など）。新サイトにはテクノロジーごとの説明文がないため、それに触れている最も長い箇条書きか説明文を説明として使う。ライフスタイル商品（Originals）には通常ない。
-- **レビュー**：商品ごとに新しい順に `-reviews` 件。総件数は Ratings シートにある。
+- **レビュー**：商品ごとに新しい順に最大 10 件（`-reviews`）。レビュー API は 1 回のリクエストで 10 件までしか返さない。課題文では件数の指定がないため 10 件とした。10 件未満の商品はサイト上のレビューがそれだけしかない。総件数は Ratings シートにある。
+- **セール価格**：割引中の商品は詳細 API の `pricing_information.sale_price` に値が入り、`sale_price_jpy` 列に出力される（2026 年 12 月 24 日に割引中の JD1160 で確認。テストあり）。クロールした 300 件の時点では割引中の商品がなかったため、この列は空になっている。
 - **サイズ表がない場合**：サイズガイドのボタンがないページには `size chart: no size guide button on the page` という警告を付ける。本当にサイズガイドがない商品もあるが、ページの描画が終わっていなかった場合や、一部ブロックされていた場合にも起こる。`-refetch-size` でクロール後にその商品だけを再訪問する。
 - サイズガイドはページから読み取っているため、adidas がそのパネルの HTML を変えた場合は `internal/browser/browser.go`（`sizeGuideJS`）だけを修正すればよい。
 
@@ -245,7 +243,8 @@ Useful flags:
 | `-refetch-size` | false | after a crawl: visit again only the saved products whose size chart is empty |
 | `-batch` | 0 | crawl at most N new products, then save and stop; also stops at the first block (used by `scripts/crawl_batches.sh`) |
 | `-retries` | 3 | retries for a failed API call (429, 5xx, network) |
-| `-reviews` | 20 | newest reviews kept per product (0 = none) |
+| `-reviews` | 10 | newest reviews kept per product, at most 10: the reviews API returns no more per request (0 = none) |
+| `-count` | false | print the number of products in the `-json` file and exit (used by `scripts/crawl_batches.sh`) |
 | `-no-size-chart` | false | skip the size guide (fast test run) |
 | `-headless` | false | hide the Chrome window (the site currently blocks this) |
 | `-out`, `-json` | output/... | output paths |
@@ -282,7 +281,7 @@ Notes:
 
 ## Bot protection: what happened during the real crawl
 
-The task was written for the old `shop.adidas.jp`. The new site is behind Akamai bot protection, and most of the work of the real crawl was learning its limits. Everything below was measured from 22 to 24 December 2026 (times are local, UTC+6); `scripts/block_timeline.py` rebuilds these timelines from the crawler's log.
+The task was written for the old `shop.adidas.jp`. The new site is behind Akamai bot protection, and most of the work of the real crawl was learning its limits. Everything below was measured from 22 to 24 December 2026 (times are local, UTC+6).
 
 ### First contact
 
@@ -357,10 +356,8 @@ internal/browser/   chromedp: one Chrome, one tab per worker, fetch() inside the
 internal/adidas/    URLs, API response structs, conversion to the model (pure functions, unit tested)
 internal/model/     the clean Product type that the exporters use
 internal/export/    Excel writer (excelize)
-scripts/            crawl_batches.sh: full crawl in batches; block_timeline.py: block timeline from the log
+scripts/            crawl_batches.sh: full crawl in batches with breaks
 ```
-
-The current state of the crawl and the next steps are in [`HANDOFF.md`](HANDOFF.md).
 
 **Why a real browser (chromedp) and not `net/http`?**
 1. The size table only exists in the page's DOM after clicking "サイズガイド".
@@ -394,15 +391,14 @@ All sheets are joined by `product_id`. Data with many rows per product (size tab
 | Images | image or video | product_id, position, kind, URL |
 | About | — | what each sheet and derived column means |
 
-`output/sample_from_fixtures.xlsx` is a small sample built from one saved product (not crawl output), so you can see the layout without running the crawler.
-
 ## Decisions and limitations
 
 - **Sense of size**: the new site has no size slider. It is taken from the reviewers' average "Fit" rating (1 = too tight, 5 = too loose): below 2.6 is 小さめ, above 3.4 is 大きめ, otherwise ちょうどいい. The raw number is kept too.
 - **Keyword tags**: the old page had tag links at the bottom; the new page does not. Tags are built from the page keywords plus the product attributes (brand, category, colour, sport, product type, functions, technologies, features such as 通気性 / 速乾) and joined with commas.
 - **Category**: the grey label above the product name. The list API sends it as `subTitle` (e.g. メンズ パフォーマンス); without it, it is built the same way (gender + brand line). The product group (ウェア・服) is in `division`.
 - **Special functions**: the product's `technologies` attribute (e.g. `CLIMACOOL (クライマクール)`, `AEROREADY (エアロレディ)`), then bullet points that name a technology (UPF, テックフィット, recycled material, etc.). The new site has no separate text per technology, so the description is the longest bullet point or description sentence that mentions it. Lifestyle products (Originals) usually have none.
-- **Reviews**: the newest `-reviews` reviews per product. Total counts are in the Ratings sheet.
+- **Reviews**: the newest 10 reviews per product (`-reviews`). The reviews API returns at most 10 per request, and the task names no number, so 10 are kept. Products with fewer have only that many on the site. Total counts are in the Ratings sheet.
+- **Sale price**: a discounted product has `pricing_information.sale_price` in the detail API, which goes to the `sale_price_jpy` column (checked on 24 December 2026 with JD1160, which was 20% off; there is a test for it). None of the 300 crawled products was on sale at the time, so that column is empty.
 - **Missing size charts**: a page without a サイズガイド button gets the warning `size chart: no size guide button on the page`. Some products really have none, but it also happens when the page was not fully rendered or was half blocked. `-refetch-size` visits only those products again after the crawl.
 - The size guide is read from the page, so if adidas changes that panel's HTML, only `internal/browser/browser.go` (`sizeGuideJS`) needs updating.
 
