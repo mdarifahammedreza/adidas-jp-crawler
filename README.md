@@ -1,5 +1,7 @@
 # adidas Japan men's wear crawler (Go)
 
+**English** | [日本語](README.ja.md)
+
 Technical test for Venturas Ltd / Lazuli Inc.
 It collects 200-300 men's clothing products from adidas Japan and writes them to one Excel file with several sheets (plus a JSON copy of the same data).
 
@@ -12,10 +14,13 @@ go mod download
 go test ./...                      # unit tests, no network needed
 
 # real crawl: short batches with breaks, the site blocks a session after ~20 product pages
-systemd-inhibit --what=idle:sleep --why=crawl scripts/crawl_batches.sh
+BREAK=15m DELAY=10s systemd-inhibit --what=idle:sleep:handle-lid-switch --why=crawl scripts/crawl_batches.sh
+
+# afterwards: visit again the products whose size chart is empty
+go run ./cmd/crawler -refetch-size -workers 1 -rps 0.3 -product-delay 10s
 ```
 
-The output is `output/adidas_men.xlsx` (and `output/adidas_men.json`). With the pacing above a full crawl takes several hours; see [Bot protection](#bot-protection-what-happened-during-the-real-crawl) for why.
+The output is `output/adidas_men.xlsx` (and `output/adidas_men.json`). With the pacing above a full crawl of 300 products takes about 7 hours; see [Bot protection](#bot-protection-what-happened-during-the-real-crawl) for why.
 
 The crawler opens a **visible Chrome window** by default. adidas.jp blocks headless Chrome (403 "Access Denied"), so it needs a desktop session (on a server, use `xvfb-run`).
 
@@ -107,7 +112,7 @@ So the crawler runs a visible Chrome with its own user agent, opens the home pag
 - **Batches of 15 stay under the limit:** seven batches in a row ran without a block, at about 14 products per 45 minutes (12 minutes of crawling, a 30 minute break). Nine more ran without a block after that, six of them with only a **15 minute break and 10 s between products** (about 15 products per 22 minutes), which finished the crawl.
 - **After a block the same session gets one product at a time:** three times the site allowed exactly one product after the block lifted, then blocked again. A new browser session started about 15 minutes after a block got the full ~20 again.
 - **The block is tied to the IP address.** The same address was still blocked two hours later; from another network the site answered again within seconds.
-- **What the crawler does about it:** it never skips a blocked product. All tabs pause together (2, 4, 8, 10, 10 minutes), reload the home page and retry the same product. It recognises a block both as a 403 from an API and as the "Reference Error" page in place of a product page (the first version saved those as products with an empty size table). After five pauses in a row it stops, saves, and `-resume` continues later. For a full crawl it runs in **short batches** (`scripts/crawl_batches.sh`): each run collects 15 products, under the ~20 that trigger the block, and stops; the next run starts after a 30 minute break. A batch that is blocked anyway stops at once instead of waiting for one product per unblock. Each run is a new browser session; nothing about the crawler (IP address, browser, user agent) is hidden or changed between runs.
+- **What the crawler does about it:** it never skips a blocked product. All tabs pause together (2, 4, 8, 10, 10 minutes), reload the home page and retry the same product. It recognises a block both as a 403 from an API and as the "Reference Error" page in place of a product page (the first version saved those as products with an empty size table). After five pauses in a row it stops, saves, and `-resume` continues later. For a full crawl it runs in **short batches** (`scripts/crawl_batches.sh`): each run collects 15 products, under the ~20 that trigger the block, and stops; the next run starts after a break (30 minutes at first, 15 minutes once that proved safe). A batch that is blocked anyway stops at once instead of waiting for one product per unblock. Each run is a new browser session; nothing about the crawler (IP address, browser, user agent) is hidden or changed between runs.
 - **What it does not do:** no proxy rotation, no fingerprint spoofing, no fake mouse movement. Those would be getting around the site's protection rather than respecting it.
 
 ### Other things found on the live site
@@ -119,9 +124,7 @@ So the crawler runs a visible Chrome with its own user agent, opens the home pag
 
 Each of these has a test built from a real response in `internal/adidas/testdata/`.
 
-## Problems and solutions / 課題と解決策
-
-### English
+## Problems and solutions
 
 | # | problem | how it was solved |
 |---|---|---|
@@ -136,22 +139,6 @@ Each of these has a test built from a real response in `internal/adidas/testdata
 | 9 | Things the old page had are gone on the new site: the size slider and the keyword tag links. | Sense of size comes from the reviewers' average fit rating; keyword tags are built from the page keywords and the product attributes. Both are explained in *Decisions and limitations*. |
 | 10 | A full crawl takes hours: network drops, a sleeping laptop or Ctrl+C would lose work. | Files are saved every 10 products and on Ctrl+C, `-resume` continues from the saved JSON, and the batch script runs under `systemd-inhibit` so the machine does not sleep. |
 | 11 | One listed product (GT8802) answers 404 on its detail API (taken off the site). | A 404 is not retried; the product is skipped with a log line. |
-
-### 日本語
-
-| # | 課題 | 解決方法 |
-|---|---|---|
-| 1 | 課題文は旧サイト `shop.adidas.jp` を前提にしていたが、現在は `www.adidas.jp` にリダイレクトされ、ページは JavaScript で描画されるため HTML にはほとんどデータがない。 | サイトの通信を調べ、サイト自身が使っている JSON API（商品一覧・詳細・在庫・評価・レビュー）を特定した。HTML を解析する代わりにこれらの API からデータを取得している。 |
-| 2 | ボット対策（Akamai）により、`curl`、ヘッドレス Chrome、偽装したユーザーエージェントはすべて 403「Access Denied」になる。 | chromedp で通常表示の Chrome を操作し、Chrome 本来のユーザーエージェントを使用。トップページを開き、サイトのスクリプトが Cookie を設定するまで 5 秒待ってから、ページ内の `fetch()` で API を呼び出す（サイト自身のコードと同じ方法）。 |
-| 3 | それでも 1 つのブラウザセッションで商品ページを約 20 件開くとブロックされ、約 15 分続く。ブロックは IP アドレス単位。速度を落としても効果はなく、制限は速度ではなくページ数だった。 | 複数回の実行で制限を計測し（*Full crawl runs* 参照）、**15 商品ずつのバッチ**に分けてクロールする方式にした。バッチごとに新しいブラウザセッションを使い、間に休憩を入れる（`scripts/crawl_batches.sh`）。最初は休憩 30 分・商品間 30 秒で安定を確認し、その後休憩 15 分・商品間 10 秒でも問題なく動いたため、所要時間をほぼ半分にできた。プロキシやフィンガープリント偽装は使わず、通常の訪問者として振る舞う。 |
-| 4 | 初期版はブロックされた商品を読み飛ばし（300 件中 247 件を失った）、ブロックページ（「Reference Error」）を商品として保存していた。 | API の 403 とブロックページの両方でブロックを検知するようにした。検知するとすべてのタブが一斉に待機し（2・4・8・10・10 分）、**同じ商品**を再試行するため、商品が抜け落ちることはない。バッチモードではブロック時にその回を終了し、次のバッチで続きを取得する。 |
-| 5 | サイズ表には API がない。「サイズガイド」ボタンで開く `<dialog>` の中にあり、タブ（Tops / Bottoms）に分かれている。 | ボタンをクリックし、ダイアログ内のすべての `<table>` を読み取り、各表の `<caption>` を表名として使う。縦持ち形式（`SizeChart`）と、ページと同じ横持ち形式（`SizeChartWide`）の両方で保存。 |
-| 6 | サイズガイドの描画が間に合わず、サイズ表が空の商品があった。 | 該当商品には警告を記録し、クロール後に `-refetch-size` でその商品だけを再取得する。本当にサイズガイドがない商品は警告が残る。最終結果：300 件中 274 件にサイズ表があり、残り 26 件のページにはサイズガイドのボタン自体がない。 |
-| 7 | API の癖：`bazaarVoiceLocale` がないと評価がすべて 0、`includeLocales` がないとレビュー取得が失敗、`productfit` はリストの場合と文字列の場合がある、特殊機能は想定したフィールドではなく `technologies` に入っている。 | 実サイトで 1 つずつ確認して修正し、実際のレスポンスを使ったテストを追加した（`internal/adidas/testdata/`）。 |
-| 8 | メンズウェアの一覧に帽子・バッグ・ペット用品も含まれる。 | `category == "clothing"` の商品だけを残す。 |
-| 9 | 旧サイトにあったサイズ感スライダーとキーワードタグのリンクが新サイトにはない。 | サイズ感はレビューの平均フィット評価から算出し、キーワードタグはページのキーワードと商品属性から作成した。詳細は *Decisions and limitations* に記載。 |
-| 10 | 全件のクロールには数時間かかり、ネットワーク切断・PC のスリープ・Ctrl+C で作業が失われる恐れがある。 | 10 商品ごとと Ctrl+C 時にファイルを保存し、`-resume` で保存済みの JSON から再開できる。バッチスクリプトは `systemd-inhibit` の下で実行し、PC がスリープしないようにした。 |
-| 11 | 一覧にある商品 1 件（GT8802）は詳細 API が 404 を返す（販売終了と思われる）。 | 404 は再試行せず、ログに記録して読み飛ばす。 |
 
 ## Design
 
